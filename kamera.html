@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scan Absensi</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,sans-serif;background:#0f172a;color:#fff;padding:12px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px}
+  .box{background:#000;border-radius:14px;min-height:60vh;display:flex;align-items:center;justify-content:center;overflow:hidden}
+  #reader{width:100%}
+  #foto{width:100%;height:60vh;object-fit:contain}
+  #hasil{margin:12px 0;padding:24px;border-radius:14px;text-align:center;font-size:2rem;font-weight:700;background:#4338ca}
+  #hasil.ok{background:#059669} #hasil.err{background:#dc2626}
+  #teks{background:#fbbf24;color:#0f172a;padding:10px;border-radius:10px;font-weight:700;text-align:center}
+  input,button{font:inherit;padding:10px;border-radius:8px;border:0;margin:0 6px 8px 0}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div id="setel">
+  <input id="url" size="50" placeholder="URL Web App (berakhiran /exec)">
+  <input id="kunci" type="password" placeholder="Kunci kios">
+  <button onclick="mulai()">Mulai</button>
+</div>
+<div class="grid">
+  <div class="box"><div id="reader"></div></div>
+  <div class="box"><img id="foto" alt="Foto kegiatan" hidden><span id="kosong">Foto kegiatan</span></div>
+</div>
+<div id="hasil" role="status">Silakan scan kartu Anda</div>
+<input id="nisn" placeholder="NISN / scanner USB, lalu Enter">
+<button onclick="document.documentElement.requestFullscreen()">Layar penuh</button>
+<div id="teks">Selamat datang</div>
+<script>
+const $ = id => document.getElementById(id);
+let kamera, timer, sibuk = false, terakhir = {}, foto = [], no = 0;
+try { $('url').value = localStorage.url || ''; $('kunci').value = localStorage.kunci || ''; } catch (e) {}
+
+function tampil(kelas, pesan) {
+  $('hasil').className = kelas;
+  $('hasil').textContent = pesan;
+  clearTimeout(timer);
+  if (kelas) timer = setTimeout(() => tampil('', 'Silakan scan kartu Anda'), 5000);
+}
+async function kirim(data) {
+  const res = await fetch($('url').value.trim(), { method: 'POST', body: JSON.stringify({ kunci: $('kunci').value, ...data }) });
+  return res.json();
+}
+async function scan(teks) {
+  const nisn = teks.replace(/[^a-zA-Z0-9]/g, '');
+  const lalu = terakhir[nisn] || 0;
+  terakhir[nisn] = Date.now();
+  if (!nisn || Date.now() - lalu < 4000) return;
+  if (sibuk) { delete terakhir[nisn]; return; }
+  sibuk = true;
+  tampil('', 'Menyimpan...');
+  try {
+    const r = await kirim({ nisn });
+    tampil(r.success ? 'ok' : 'err', r.success ? `${r.nama} (${r.kelas}), ${r.jamDatang}, ${r.keterangan}` : r.message);
+  } catch (e) {
+    delete terakhir[nisn];
+    tampil('err', 'Gagal terhubung. Periksa internet, URL, dan akses deployment, lalu scan ulang.');
+  }
+  sibuk = false;
+}
+function ganti() {
+  if (!foto.length) return;
+  $('foto').src = foto[no++ % foto.length];
+  $('foto').hidden = false;
+  $('kosong').hidden = true;
+}
+async function mulai() {
+  try { localStorage.url = $('url').value; localStorage.kunci = $('kunci').value; } catch (e) {}
+  try {
+    const r = await kirim({ aksi: 'slide' });
+    if (!r.success) return tampil('err', r.message);
+    foto = r.foto; $('teks').textContent = r.teks; ganti();
+    $('setel').hidden = true;
+  } catch (e) {
+    return tampil('err', 'Tidak bisa terhubung. Cek URL dan akses deployment (Siapa saja).');
+  }
+  if (kamera) return;
+  try {
+    kamera = new Html5Qrcode('reader');
+    await kamera.start({ facingMode: 'environment' }, { fps: 10, qrbox: { width: 260, height: 260 } }, scan);
+  } catch (e) {
+    kamera = null;
+    tampil('err', 'Kamera tidak bisa dibuka: ' + (e.message || e));
+  }
+}
+$('nisn').addEventListener('keydown', e => {
+  if (e.key === 'Enter') { scan(e.target.value); e.target.value = ''; }
+});
+setInterval(ganti, 7000);
+</script>
+</body>
+</html>
